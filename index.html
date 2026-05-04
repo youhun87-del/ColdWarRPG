@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>冷戰特工：指令 1961 - 終極版</title>
+    <style>
+        :root { --p-green: #4ade80; --p-red: #ff5252; --p-gold: #ffeb3b; }
+        body { margin: 0; background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Courier New', monospace; overflow: hidden; color: white; }
+        
+        /* 遊戲主螢幕 */
+        #game-screen {
+            position: relative;
+            width: 100vw; height: 100vh;
+            max-width: 900px; max-height: 500px;
+            background: #2e7d32;
+            border: 10px solid #333;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+        }
+
+        canvas { image-rendering: pixelated; width: 100%; height: 100%; }
+
+        /* 狀態欄 - 已修正進度條溢出 */
+        #status-bar {
+            position: absolute; top: 15px; left: 15px; width: 240px; 
+            background: rgba(15, 25, 45, 0.95); border: 2px solid #5c789e;
+            padding: 12px; z-index: 100; box-sizing: border-box;
+        }
+        .stat-header { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; }
+        .bar-container { width: 100%; height: 10px; background: #111; border: 1px solid #444; margin-top: 4px; overflow: hidden; }
+        .bar-fill { height: 100%; transition: width 0.4s ease; }
+
+        /* 選擇題視窗 */
+        #quiz-box {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 80%; background: rgba(0, 0, 0, 0.95); border: 3px solid var(--p-green);
+            padding: 20px; z-index: 500; display: none; text-align: center;
+        }
+        .options { display: flex; justify-content: space-around; margin-top: 20px; }
+        .opt-btn { background: #222; border: 2px solid var(--p-green); color: var(--p-green); padding: 12px 25px; cursor: pointer; font-size: 16px; font-family: inherit; }
+        .opt-btn:active { background: var(--p-green); color: #000; }
+
+        /* 控制按鈕 */
+        .ctrl { position: absolute; z-index: 200; }
+        #d-pad { bottom: 20px; left: 20px; display: grid; grid-template-columns: 55px 55px 55px; gap: 5px; }
+        #action-btns { bottom: 25px; right: 20px; display: flex; gap: 15px; }
+        .btn { 
+            background: #4a5d45; border: 3px solid #1a2318; color: #fff; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center; cursor: pointer;
+            box-shadow: 0 4px #111; font-weight: bold;
+        }
+        .btn:active { transform: translateY(3px); box-shadow: 0 1px #111; }
+        .d-btn { width: 55px; height: 55px; font-size: 20px; }
+        .a-btn { width: 70px; height: 70px; border-radius: 50%; font-size: 24px; background: #556b2f; }
+
+        /* 結局層 */
+        #overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: none; justify-content: center; align-items: center;
+            font-size: 40px; font-weight: bold; z-index: 1000; text-align: center;
+            flex-direction: column; line-height: 1.5;
+        }
+        .bg-red { background: rgba(150, 0, 0, 0.9); }
+        .bg-green { background: rgba(0, 100, 0, 0.9); }
+        .bg-space { background: radial-gradient(circle, #1a237e, #000); }
+    </style>
+</head>
+<body>
+
+<div id="game-screen">
+    <div id="status-bar">
+        <div class="stat-header"><span style="color:var(--p-gold)">YEAR: 1961</span> <span id="defcon-text" style="color:var(--p-red)">DEFCON: 3</span></div>
+        <div style="display:flex; align-items:center; gap:10px; margin: 8px 0;">
+            <div style="width:35px; height:35px; background:#333; border:1px solid #fff; font-size:24px; text-align:center">🕵️</div>
+            <div style="font-size:12px;">AGENT X<br><span id="location-name" style="color:#aaa">中立區域</span></div>
+        </div>
+        <div style="font-size:10px;">PROGRESS</div>
+        <div class="bar-container"><div id="prog-bar" class="bar-fill" style="background:var(--p-green); width:0%;"></div></div>
+    </div>
+
+    <canvas id="mainCanvas"></canvas>
+
+    <div id="quiz-box">
+        <div id="q-text" style="font-size: 18px; margin-bottom: 10px;">偵測到機密數據...</div>
+        <div class="options">
+            <button class="opt-btn" onclick="submitAns(0)">選項 A</button>
+            <button class="opt-btn" onclick="submitAns(1)">選項 B</button>
+        </div>
+    </div>
+
+    <div id="overlay"></div>
+
+    <div class="ctrl" id="d-pad">
+        <div></div><div class="btn d-btn" onpointerdown="move('up')">U</div><div></div>
+        <div class="btn d-btn" onpointerdown="move('left')">L</div>
+        <div class="btn d-btn" onpointerdown="move('down')">D</div>
+        <div class="btn d-btn" onpointerdown="move('right')">R</div>
+    </div>
+
+    <div class="ctrl" id="action-btns">
+        <div class="btn a-btn" onclick="triggerSecret()">B</div>
+        <div class="btn a-btn" onclick="interact()">A</div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = 800; canvas.height = 450;
+
+    let defcon = 3;
+    let solved = 0;
+    let player = { x: 400, y: 225 };
+    let isFrozen = false;
+    let secretCounter = 0;
+    let moonMode = false;
+
+    // 建築物建模數據
+    const buildings = [
+        { id: 0, name: "White House", x: 120, y: 120, w: 80, h: 60, color: "#fff", roof: "#ccc", q: "冷戰中，哪一方率先發射衛星 Sputnik？", opts: ["蘇聯", "美國"], ans: 0 },
+        { id: 1, name: "USSR HQ", x: 600, y: 100, w: 90, h: 100, color: "#ef5350", roof: "#b71c1c", q: "古巴飛彈危機發生在西元幾年？", opts: ["1962", "1970"], ans: 0 },
+        { id: 2, name: "U.N. Camp", x: 150, y: 320, w: 70, h: 50, color: "#90caf9", roof: "#1e88e5", q: "著名的『鐵幕』演說是由誰發表的？", opts: ["邱吉爾", "羅斯福"], ans: 0 },
+        { id: 3, name: "Nuclear Base", x: 620, y: 320, w: 60, h: 60, color: "#5d4037", roof: "#3e2723", q: "DEFCON 等級越小，代表越危險嗎？", opts: ["是", "否"], ans: 0 }
+    ];
+
+    const moonBase = { name: "Moon Base Zero", x: 700, y: 50, w: 60, h: 60, color: "#b0bec5", roof: "#546e7a", q: "【極密】美國曾在月球引爆核彈的計畫代號？", opts: ["A119 計劃", "阿波羅 X"], ans: 0 };
+
+    function draw() {
+        // 背景環境
+        if(!moonMode) {
+            ctx.fillStyle = '#43a047'; ctx.fillRect(0,0,800,450);
+            ctx.fillStyle = '#78909c'; ctx.fillRect(390, 0, 20, 450); ctx.fillRect(0, 215, 800, 20);
+        } else {
+            ctx.fillStyle = '#0a0a1a'; ctx.fillRect(0,0,800,450); // 月球表面
+            for(let i=0; i<50; i++) { ctx.fillStyle="white"; ctx.fillRect(Math.random()*800, Math.random()*450, 2, 2); }
+            drawBuilding(moonBase);
+        }
+
+        buildings.forEach(drawBuilding);
+        drawPlayer(player.x, player.y);
+        if(!isFrozen) requestAnimationFrame(draw);
+    }
+
+    function drawBuilding(b) {
+        if(b.cleared) ctx.globalAlpha = 0.3;
+        // 建模感：側面與頂面
+        ctx.fillStyle = b.roof; ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = b.color; ctx.fillRect(b.x, b.y - 12, b.w, b.h);
+        ctx.fillStyle = "white"; ctx.font = "10px Arial"; ctx.fillText(b.name, b.x, b.y + b.h + 12);
+        ctx.globalAlpha = 1.0;
+    }
+
+    function drawPlayer(x, y) {
+        ctx.fillStyle = "rgba(0,0,0,0.2)"; ctx.beginPath(); ctx.ellipse(x, y+5, 10, 5, 0, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "#222"; ctx.fillRect(x-8, y-5, 16, 18); // 衣服
+        ctx.fillStyle = "#ffe0bd"; ctx.fillRect(x-10, y-25, 20, 20); // 頭
+        ctx.fillStyle = "#000"; ctx.fillRect(x-12, y-25, 24, 4); ctx.fillRect(x-8, y-35, 16, 12); // 帽
+        if(moonMode) { ctx.strokeStyle = "cyan"; ctx.lineWidth = 2; ctx.strokeRect(x-11, y-26, 22, 22); } // 太空盔
+    }
+
+    function move(dir) {
+        if(isFrozen) return;
+        const s = 15;
+        if(dir==='up') player.y -= s; if(dir==='down') player.y += s;
+        if(dir==='left') player.x -= s; if(dir==='right') player.x += s;
+        
+        // 邊界檢查
+        player.x = Math.max(20, Math.min(780, player.x));
+        player.y = Math.max(20, Math.min(430, player.y));
+
+        checkCollision();
+    }
+
+    function checkCollision() {
+        let targets = moonMode ? [moonBase] : buildings;
+        targets.forEach(b => {
+            if(!b.cleared && Math.abs(player.x-(b.x+b.w/2))<40 && Math.abs(player.y-(b.y+b.h/2))<40) {
+                isFrozen = true;
+                currentTask = b;
+                showQuiz(b);
+            }
+        });
+    }
+
+    function showQuiz(b) {
+        const box = document.getElementById('quiz-box');
+        document.getElementById('q-text').innerText = `【${b.name} 指令】\n${b.q}`;
+        const btns = document.querySelectorAll('.opt-btn');
+        btns[0].innerText = b.opts[0]; btns[1].innerText = b.opts[1];
+        box.style.display = 'block';
+    }
+
+    function submitAns(choice) {
+        document.getElementById('quiz-box').style.display = 'none';
+        if(choice === currentTask.ans) {
+            currentTask.cleared = true;
+            solved++;
+            document.getElementById('prog-bar').style.width = (solved/4 * 100) + '%';
+            if(moonMode) endGame('god');
+            else if(solved === 4) endGame('win');
+            else resume();
+        } else {
+            defcon--;
+            document.getElementById('defcon-text').innerText = `DEFCON: ${defcon}`;
+            flashRed();
+            if(defcon <= 0) endGame('lose');
+            else resume();
+        }
+    }
+
+    function triggerSecret() {
+        if(player.x > 750 && player.y < 50) {
+            secretCounter++;
+            if(secretCounter >= 5 && !moonMode) {
+                moonMode = true;
+                player = { x: 400, y: 225 };
+                defcon = 1;
+                document.getElementById('defcon-text').innerText = `DEFCON: 1`;
+                document.getElementById('location-name').innerText = "月球背面";
+                alert(">> 警告：偵測到未授權時空跳躍...抵達零號基地。");
+            }
+        }
+    }
+
+    function flashRed() {
+        document.body.style.background = "red";
+        setTimeout(() => { document.body.style.background = "#000"; }, 200);
+    }
+
+    function resume() { isFrozen = false; draw(); }
+
+    function endGame(type) {
+        const over = document.getElementById('overlay');
+        over.style.display = 'flex';
+        if(type === 'win') {
+            over.className = 'bg-green';
+            over.innerHTML = "EXCELLENT<br><span style='font-size:20px'>你成功守護了世界和平！</span>";
+        } else if(type === 'lose') {
+            over.className = 'bg-red';
+            over.innerHTML = "GAME OVER<br><span style='font-size:20px'>核戰爭爆發...文明滅絕。</span>";
+        } else {
+            over.className = 'bg-space';
+            over.innerHTML = "SECRET CLEARED<br><span style='font-size:20px'>你發現了隱藏歷史：月球核計畫。<br>你現在是『時空觀測者』。</span>";
+        }
+    }
+
+    draw();
+</script>
+</body>
+</html>
